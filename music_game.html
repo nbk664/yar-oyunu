@@ -1,0 +1,1416 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BeatShooter – Müzik Tabanlı Uzay Oyunu</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@300;400;600&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #000;
+    overflow: hidden;
+    font-family: 'Rajdhani', sans-serif;
+    color: #fff;
+  }
+
+  #gameCanvas {
+    display: block;
+    cursor: none;
+  }
+
+  #dropZone {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(ellipse at center, #0a0a2e 0%, #000 70%);
+    z-index: 100;
+    transition: all 0.5s ease;
+  }
+
+  #dropZone.drag-over {
+    background: radial-gradient(ellipse at center, #0d0d4a 0%, #050510 70%);
+  }
+
+  #dropZone.hidden {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .drop-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 3rem;
+    font-weight: 900;
+    background: linear-gradient(135deg, #00f5ff, #bf00ff, #ff006e);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    margin-bottom: 0.5rem;
+    text-align: center;
+    animation: glowPulse 2s ease-in-out infinite;
+  }
+
+  @keyframes glowPulse {
+    0%, 100% { filter: drop-shadow(0 0 10px #00f5ff); }
+    33% { filter: drop-shadow(0 0 20px #bf00ff); }
+    66% { filter: drop-shadow(0 0 20px #ff006e); }
+  }
+
+  .drop-subtitle {
+    font-size: 1.1rem;
+    color: #888;
+    margin-bottom: 3rem;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+  }
+
+  .drop-box {
+    width: 400px;
+    height: 200px;
+    border: 2px dashed #333;
+    border-radius: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    position: relative;
+    overflow: hidden;
+    background: rgba(255,255,255,0.02);
+  }
+
+  .drop-box::before {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    border-radius: 20px;
+    background: linear-gradient(135deg, #00f5ff, #bf00ff, #ff006e, #00f5ff);
+    background-size: 300% 300%;
+    animation: borderAnim 3s linear infinite;
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    padding: 2px;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+
+  .drop-box:hover::before, .drop-box.drag-over::before {
+    opacity: 1;
+  }
+
+  @keyframes borderAnim {
+    0% { background-position: 0% 50%; }
+    100% { background-position: 300% 50%; }
+  }
+
+  .drop-box:hover, .drop-box.drag-over {
+    border-color: transparent;
+    background: rgba(0, 245, 255, 0.05);
+    transform: scale(1.02);
+  }
+
+  .drop-icon {
+    font-size: 3.5rem;
+    filter: drop-shadow(0 0 10px #00f5ff);
+  }
+
+  .drop-text {
+    font-size: 1.1rem;
+    color: #aaa;
+    text-align: center;
+    line-height: 1.5;
+  }
+
+  .drop-text span {
+    color: #00f5ff;
+    font-weight: 600;
+  }
+
+  #fileInput {
+    display: none;
+  }
+
+  .instructions {
+    margin-top: 3rem;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1.5rem;
+    max-width: 700px;
+  }
+
+  .inst-card {
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 12px;
+    padding: 1.2rem;
+    text-align: center;
+  }
+
+  .inst-icon { font-size: 2rem; margin-bottom: 0.5rem; }
+  .inst-title { font-size: 0.9rem; font-weight: 600; margin-bottom: 0.3rem; }
+  .inst-desc { font-size: 0.8rem; color: #666; line-height: 1.4; }
+
+  #hud {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    padding: 15px 25px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    z-index: 10;
+    pointer-events: none;
+    background: linear-gradient(to bottom, rgba(0,0,0,0.7), transparent);
+  }
+
+  .hud-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .hud-label {
+    font-size: 0.65rem;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: #555;
+  }
+
+  .hud-value {
+    font-family: 'Orbitron', monospace;
+    font-size: 1.4rem;
+    font-weight: 700;
+  }
+
+  .hud-score { color: #00f5ff; }
+  .hud-lives { color: #ff006e; }
+  .hud-level { color: #bf00ff; }
+  .hud-bpm { color: #ffbb00; }
+
+  #powerupBar {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 10px;
+    z-index: 10;
+    pointer-events: none;
+  }
+
+  .powerup-slot {
+    width: 50px;
+    height: 50px;
+    border: 2px solid rgba(255,255,255,0.2);
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.5rem;
+    background: rgba(0,0,0,0.5);
+    position: relative;
+    overflow: hidden;
+    transition: all 0.3s;
+  }
+
+  .powerup-slot.active {
+    border-color: #00f5ff;
+    box-shadow: 0 0 15px #00f5ff44;
+    animation: pulseSlot 1s ease-in-out infinite;
+  }
+
+  @keyframes pulseSlot {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.1); }
+  }
+
+  .powerup-timer {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    height: 3px;
+    background: #00f5ff;
+    transition: width 0.1s linear;
+  }
+
+  #notification {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-family: 'Orbitron', monospace;
+    font-size: 2rem;
+    font-weight: 700;
+    pointer-events: none;
+    z-index: 20;
+    text-align: center;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+
+  #notification.show {
+    opacity: 1;
+  }
+
+  #gameOver {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.85);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 50;
+    display: none;
+  }
+
+  .go-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 4rem;
+    font-weight: 900;
+    color: #ff006e;
+    text-shadow: 0 0 40px #ff006e;
+    margin-bottom: 1rem;
+  }
+
+  .go-score {
+    font-family: 'Orbitron', monospace;
+    font-size: 2rem;
+    color: #00f5ff;
+    margin-bottom: 2rem;
+  }
+
+  .go-btn {
+    background: transparent;
+    border: 2px solid #00f5ff;
+    color: #00f5ff;
+    font-family: 'Orbitron', monospace;
+    font-size: 1rem;
+    padding: 15px 40px;
+    border-radius: 8px;
+    cursor: pointer;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    transition: all 0.3s;
+    pointer-events: all;
+  }
+
+  .go-btn:hover {
+    background: #00f5ff22;
+    box-shadow: 0 0 30px #00f5ff66;
+    transform: scale(1.05);
+  }
+
+  #loading {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.9);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 200;
+    display: none;
+  }
+
+  .loading-text {
+    font-family: 'Orbitron', monospace;
+    font-size: 1.5rem;
+    color: #00f5ff;
+    margin-bottom: 2rem;
+    animation: blink 1s infinite;
+  }
+
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  .loading-bar-bg {
+    width: 300px;
+    height: 4px;
+    background: rgba(255,255,255,0.1);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .loading-bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #00f5ff, #bf00ff);
+    width: 0%;
+    transition: width 0.1s;
+    animation: loadingAnim 2s ease-in-out infinite;
+  }
+
+  @keyframes loadingAnim {
+    0% { width: 0%; }
+    50% { width: 80%; }
+    100% { width: 100%; }
+  }
+
+  /* Bass meter */
+  #meters {
+    position: fixed;
+    right: 20px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    z-index: 10;
+    pointer-events: none;
+  }
+
+  .meter {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .meter-label {
+    font-size: 0.6rem;
+    letter-spacing: 2px;
+    color: #555;
+    text-transform: uppercase;
+    writing-mode: horizontal-tb;
+  }
+
+  .meter-bar {
+    width: 8px;
+    height: 100px;
+    background: rgba(255,255,255,0.05);
+    border-radius: 4px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+
+  .meter-fill {
+    width: 100%;
+    border-radius: 4px;
+    transition: height 0.05s;
+  }
+
+  .meter-bass .meter-fill { background: linear-gradient(to top, #ff006e, #ff6b6b); }
+  .meter-treble .meter-fill { background: linear-gradient(to top, #00f5ff, #00ffaa); }
+  .meter-mid .meter-fill { background: linear-gradient(to top, #bf00ff, #ff6bff); }
+</style>
+</head>
+<body>
+
+<!-- Drop Zone -->
+<div id="dropZone">
+  <div class="drop-title">BEAT SHOOTER</div>
+  <div class="drop-subtitle">Müziğini yükle, oyunu başlat</div>
+
+  <div class="drop-box" id="dropBox">
+    <div class="drop-icon">🎵</div>
+    <div class="drop-text">
+      <span>MP3 dosyasını buraya sürükle</span><br>
+      veya tıkla seç
+    </div>
+  </div>
+  <input type="file" id="fileInput" accept=".mp3,.ogg,.wav,.aac,.flac">
+
+  <div class="instructions">
+    <div class="inst-card">
+      <div class="inst-icon">🎸</div>
+      <div class="inst-title" style="color:#ff006e">BASS</div>
+      <div class="inst-desc">Düşük frekanslar düşman spawn eder</div>
+    </div>
+    <div class="inst-card">
+      <div class="inst-icon">✨</div>
+      <div class="inst-title" style="color:#00f5ff">TREBLE</div>
+      <div class="inst-desc">Yüksek frekanslar güçlenme sağlar</div>
+    </div>
+    <div class="inst-card">
+      <div class="inst-icon">⚡</div>
+      <div class="inst-title" style="color:#ffbb00">TEMPO</div>
+      <div class="inst-desc">Tempo arttıkça oyun hızlanır</div>
+    </div>
+  </div>
+</div>
+
+<!-- Loading -->
+<div id="loading">
+  <div class="loading-text">MÜZİK ANALİZ EDİLİYOR...</div>
+  <div class="loading-bar-bg">
+    <div class="loading-bar-fill"></div>
+  </div>
+</div>
+
+<!-- HUD -->
+<div id="hud">
+  <div class="hud-item">
+    <div class="hud-label">Skor</div>
+    <div class="hud-value hud-score" id="scoreDisplay">0</div>
+  </div>
+  <div class="hud-item">
+    <div class="hud-label">Level</div>
+    <div class="hud-value hud-level" id="levelDisplay">1</div>
+  </div>
+  <div class="hud-item">
+    <div class="hud-label">BPM</div>
+    <div class="hud-value hud-bpm" id="bpmDisplay">--</div>
+  </div>
+  <div class="hud-item">
+    <div class="hud-label">Canlar</div>
+    <div class="hud-value hud-lives" id="livesDisplay">♥♥♥</div>
+  </div>
+</div>
+
+<!-- Frequency Meters -->
+<div id="meters">
+  <div class="meter meter-bass">
+    <div class="meter-label">Bass</div>
+    <div class="meter-bar"><div class="meter-fill" id="bassMeter"></div></div>
+  </div>
+  <div class="meter meter-mid">
+    <div class="meter-label">Mid</div>
+    <div class="meter-bar"><div class="meter-fill" id="midMeter"></div></div>
+  </div>
+  <div class="meter meter-treble">
+    <div class="meter-label">Treble</div>
+    <div class="meter-bar"><div class="meter-fill" id="trebleMeter"></div></div>
+  </div>
+</div>
+
+<!-- Powerup Bar -->
+<div id="powerupBar">
+  <div class="powerup-slot" id="slot0">–<div class="powerup-timer" id="timer0"></div></div>
+  <div class="powerup-slot" id="slot1">–<div class="powerup-timer" id="timer1"></div></div>
+  <div class="powerup-slot" id="slot2">–<div class="powerup-timer" id="timer2"></div></div>
+</div>
+
+<!-- Notification -->
+<div id="notification"></div>
+
+<!-- Game Over -->
+<div id="gameOver">
+  <div class="go-title">GAME OVER</div>
+  <div class="go-score" id="goScore">Skor: 0</div>
+  <button class="go-btn" onclick="restartGame()">YENİDEN OYNA</button>
+</div>
+
+<!-- p5.js -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js"></script>
+
+<script>
+// ============================================================
+// AUDIO ENGINE
+// ============================================================
+let audioCtx = null;
+let analyser = null;
+let sourceNode = null;
+let audioBuffer = null;
+let bufferLength = 0;
+let dataArray = null;
+let freqArray = null;
+let isAudioReady = false;
+let audioStartTime = 0;
+
+// Audio analysis results
+let bassLevel = 0;
+let midLevel = 0;
+let trebleLevel = 0;
+let currentBPM = 120;
+let gameSpeed = 1.0;
+
+// Beat detection
+let lastBassTime = 0;
+let lastTrebleTime = 0;
+let beatTimes = [];
+let prevBassLevel = 0;
+
+function initAudio(arrayBuffer) {
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 2048;
+  analyser.smoothingTimeConstant = 0.8;
+
+  bufferLength = analyser.frequencyBinCount;
+  dataArray = new Uint8Array(bufferLength);
+  freqArray = new Float32Array(bufferLength);
+
+  audioCtx.decodeAudioData(arrayBuffer, (buffer) => {
+    audioBuffer = buffer;
+    playAudio();
+    isAudioReady = true;
+    startGame();
+  }, (err) => {
+    console.error('Audio decode error:', err);
+    alert('Bu ses dosyası desteklenmiyor. Lütfen farklı bir format deneyin.');
+    showDropZone();
+  });
+}
+
+function playAudio() {
+  if (sourceNode) { try { sourceNode.stop(); } catch(e){} }
+  sourceNode = audioCtx.createBufferSource();
+  sourceNode.buffer = audioBuffer;
+  sourceNode.connect(analyser);
+  analyser.connect(audioCtx.destination);
+  sourceNode.start(0);
+  audioStartTime = audioCtx.currentTime;
+  sourceNode.onended = () => {
+    if (gameState === 'playing') {
+      // Loop the music
+      playAudio();
+    }
+  };
+}
+
+function analyzeAudio() {
+  if (!isAudioReady || !analyser) return;
+
+  analyser.getByteFrequencyData(dataArray);
+
+  const nyquist = audioCtx.sampleRate / 2;
+  const binHz = nyquist / bufferLength;
+
+  // Bass: 20-250 Hz
+  const bassStart = Math.floor(20 / binHz);
+  const bassEnd = Math.floor(250 / binHz);
+  // Mid: 250-2000 Hz
+  const midStart = bassEnd;
+  const midEnd = Math.floor(2000 / binHz);
+  // Treble: 2000-20000 Hz
+  const trebleStart = midEnd;
+  const trebleEnd = Math.min(Math.floor(20000 / binHz), bufferLength - 1);
+
+  let bassSum = 0, midSum = 0, trebleSum = 0;
+  for (let i = bassStart; i < bassEnd; i++) bassSum += dataArray[i];
+  for (let i = midStart; i < midEnd; i++) midSum += dataArray[i];
+  for (let i = trebleStart; i < trebleEnd; i++) trebleSum += dataArray[i];
+
+  bassLevel = bassSum / ((bassEnd - bassStart) * 255);
+  midLevel = midSum / ((midEnd - midStart) * 255);
+  trebleLevel = trebleSum / ((trebleEnd - trebleStart) * 255);
+
+  // Beat detection for BPM
+  const now = performance.now();
+  if (bassLevel > 0.6 && prevBassLevel < 0.5 && now - lastBassTime > 200) {
+    beatTimes.push(now);
+    if (beatTimes.length > 8) beatTimes.shift();
+    lastBassTime = now;
+
+    if (beatTimes.length >= 4) {
+      const diffs = [];
+      for (let i = 1; i < beatTimes.length; i++) {
+        diffs.push(beatTimes[i] - beatTimes[i-1]);
+      }
+      const avgDiff = diffs.reduce((a,b) => a+b,0) / diffs.length;
+      const detectedBPM = Math.round(60000 / avgDiff);
+      if (detectedBPM > 40 && detectedBPM < 300) {
+        currentBPM = currentBPM * 0.9 + detectedBPM * 0.1;
+      }
+    }
+    onBassHit();
+  }
+  prevBassLevel = bassLevel;
+
+  // Treble hit detection
+  if (trebleLevel > 0.5 && now - lastTrebleTime > 500) {
+    lastTrebleTime = now;
+    onTrebleHit();
+  }
+
+  // Game speed from BPM
+  const normalBPM = 120;
+  gameSpeed = Math.max(0.5, Math.min(3.0, currentBPM / normalBPM));
+
+  // Update UI meters
+  document.getElementById('bassMeter').style.height = (bassLevel * 100) + '%';
+  document.getElementById('midMeter').style.height = (midLevel * 100) + '%';
+  document.getElementById('trebleMeter').style.height = (trebleLevel * 100) + '%';
+  document.getElementById('bpmDisplay').textContent = Math.round(currentBPM);
+}
+
+// ============================================================
+// GAME STATE
+// ============================================================
+let gameState = 'menu'; // menu, playing, gameover
+let score = 0;
+let lives = 3;
+let level = 1;
+let frameCount = 0;
+
+// Player
+let player = { x: 0, y: 0, w: 40, h: 40, speed: 5, shooting: false, shootCooldown: 0, invincible: 0 };
+
+// Collections
+let bullets = [];
+let enemies = [];
+let powerups = [];
+let particles = [];
+let stars = [];
+let activeEffects = { shield: false, rapidFire: false, triShot: false };
+let effectTimers = { shield: 0, rapidFire: 0, triShot: 0 };
+
+// FFT waveform data
+let waveData = [];
+
+// ============================================================
+// DROP ZONE UI
+// ============================================================
+const dropZone = document.getElementById('dropZone');
+const dropBox = document.getElementById('dropBox');
+const fileInput = document.getElementById('fileInput');
+const loadingEl = document.getElementById('loading');
+const gameOverEl = document.getElementById('gameOver');
+const notif = document.getElementById('notification');
+
+dropBox.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', (e) => {
+  if (e.target.files[0]) loadFile(e.target.files[0]);
+});
+
+document.addEventListener('dragover', (e) => e.preventDefault());
+document.addEventListener('dragleave', () => dropBox.classList.remove('drag-over'));
+dropBox.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  dropBox.classList.add('drag-over');
+  dropZone.classList.add('drag-over');
+});
+dropBox.addEventListener('dragleave', () => {
+  dropBox.classList.remove('drag-over');
+  dropZone.classList.remove('drag-over');
+});
+dropBox.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropBox.classList.remove('drag-over');
+  dropZone.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (file) loadFile(file);
+});
+
+function loadFile(file) {
+  if (!file.type.startsWith('audio/') && !file.name.match(/\.(mp3|ogg|wav|aac|flac|m4a)$/i)) {
+    showNotification('⚠ Lütfen bir ses dosyası yükleyin!', '#ff006e');
+    return;
+  }
+  loadingEl.style.display = 'flex';
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    initAudio(e.target.result);
+    setTimeout(() => { loadingEl.style.display = 'none'; }, 1000);
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function showDropZone() {
+  dropZone.classList.remove('hidden');
+  loadingEl.style.display = 'none';
+}
+
+function startGame() {
+  dropZone.classList.add('hidden');
+  gameOverEl.style.display = 'none';
+  gameState = 'playing';
+  score = 0;
+  lives = 3;
+  level = 1;
+  bullets = [];
+  enemies = [];
+  powerups = [];
+  particles = [];
+  activeEffects = { shield: false, rapidFire: false, triShot: false };
+  effectTimers = { shield: 0, rapidFire: 0, triShot: 0 };
+  player.x = width / 2;
+  player.y = height - 80;
+  player.invincible = 0;
+  updateHUD();
+}
+
+function restartGame() {
+  gameOverEl.style.display = 'none';
+  if (audioBuffer) {
+    playAudio();
+    startGame();
+  } else {
+    showDropZone();
+  }
+}
+
+function endGame() {
+  gameState = 'gameover';
+  gameOverEl.style.display = 'flex';
+  document.getElementById('goScore').textContent = 'Skor: ' + score;
+  try { sourceNode.stop(); } catch(e) {}
+}
+
+// ============================================================
+// p5.js SKETCH
+// ============================================================
+let sketch = new p5(function(p) {
+  p.setup = function() {
+    let cnv = p.createCanvas(p.windowWidth, p.windowHeight);
+    cnv.id('gameCanvas');
+    p.colorMode(p.RGB);
+    p.noStroke();
+
+    // Init stars
+    for (let i = 0; i < 200; i++) {
+      stars.push({
+        x: p.random(p.width),
+        y: p.random(p.height),
+        size: p.random(0.5, 2.5),
+        speed: p.random(0.2, 1.5),
+        brightness: p.random(100, 255)
+      });
+    }
+
+    player.x = p.width / 2;
+    player.y = p.height - 80;
+  };
+
+  p.windowResized = function() {
+    p.resizeCanvas(p.windowWidth, p.windowHeight);
+  };
+
+  p.draw = function() {
+    if (gameState !== 'playing') {
+      drawBackground(p);
+      return;
+    }
+
+    analyzeAudio();
+    frameCount++;
+
+    drawBackground(p);
+    drawFFTWave(p);
+    drawStars(p);
+
+    updateAndDrawPlayer(p);
+    updateAndDrawBullets(p);
+    updateAndDrawEnemies(p);
+    updateAndDrawPowerups(p);
+    updateAndDrawParticles(p);
+
+    // Auto-shoot
+    if (player.shootCooldown <= 0) {
+      shoot();
+      const cooldownBase = activeEffects.rapidFire ? 5 : 12;
+      player.shootCooldown = Math.max(3, cooldownBase / gameSpeed);
+    }
+    player.shootCooldown--;
+
+    // Follow mouse
+    const targetX = p.clamp(p.mouseX, player.w/2, p.width - player.w/2);
+    const targetY = p.clamp(p.mouseY, player.h/2, p.height - player.h/2);
+    player.x += (targetX - player.x) * 0.15;
+    player.y += (targetY - player.y) * 0.15;
+
+    // Update effects
+    for (let key in activeEffects) {
+      if (activeEffects[key]) {
+        effectTimers[key] -= p.deltaTime;
+        if (effectTimers[key] <= 0) {
+          activeEffects[key] = false;
+          effectTimers[key] = 0;
+        }
+      }
+    }
+    updatePowerupSlots();
+
+    // Increase level
+    if (frameCount % 1800 === 0) {
+      level++;
+      updateHUD();
+      showNotification('⬆ LEVEL ' + level, '#bf00ff');
+    }
+  };
+
+  p.clamp = function(val, min, max) {
+    return Math.max(min, Math.min(max, val));
+  };
+
+  // ---- DRAWING ----
+  function drawBackground(p) {
+    p.background(2, 2, 15);
+  }
+
+  function drawFFTWave(p) {
+    if (!dataArray || !isAudioReady) {
+      // Draw static decorative waves when no audio
+      drawDecorativeWaves(p);
+      return;
+    }
+
+    analyser.getByteTimeDomainData(dataArray);
+    waveData = Array.from(dataArray);
+
+    const bassColor = p.color(255, 0, 110, 40);
+    const trebleColor = p.color(0, 245, 255, 30);
+    const midColor = p.color(191, 0, 255, 25);
+
+    // Draw FFT wave layers
+    drawWaveLayer(p, waveData, p.height * 0.5, bassColor, 3.0, 1.5);
+    drawWaveLayer(p, waveData, p.height * 0.3, midColor, 2.0, 1.0);
+    drawWaveLayer(p, waveData, p.height * 0.7, trebleColor, 1.5, 0.8);
+
+    // Frequency spectrum at bottom
+    drawFreqSpectrum(p);
+  }
+
+  function drawWaveLayer(p, data, centerY, col, amplitude, thickness) {
+    p.stroke(col);
+    p.strokeWeight(thickness);
+    p.noFill();
+    p.beginShape();
+    const step = p.width / data.length;
+    for (let i = 0; i < data.length; i++) {
+      const x = i * step;
+      const v = (data[i] / 128.0) - 1.0;
+      const y = centerY + v * amplitude * 80;
+      p.vertex(x, y);
+    }
+    p.endShape();
+    p.noStroke();
+  }
+
+  function drawDecorativeWaves(p) {
+    const t = p.frameCount * 0.02;
+    p.stroke(255, 0, 110, 20);
+    p.strokeWeight(1.5);
+    p.noFill();
+    for (let layer = 0; layer < 3; layer++) {
+      p.beginShape();
+      for (let x = 0; x <= p.width; x += 5) {
+        const y = p.height * 0.5 + Math.sin(x * 0.01 + t + layer) * 40
+                  + Math.sin(x * 0.02 - t * 1.3 + layer) * 20;
+        p.vertex(x, y);
+      }
+      p.endShape();
+    }
+    p.noStroke();
+  }
+
+  function drawFreqSpectrum(p) {
+    if (!dataArray) return;
+    const barW = p.width / (bufferLength / 4);
+    for (let i = 0; i < bufferLength / 4; i++) {
+      const val = dataArray[i] / 255;
+      const barH = val * 80;
+      const hue = p.map(i, 0, bufferLength / 4, 0, 360);
+      const r = Math.sin(hue * Math.PI / 180) * 127 + 128;
+      const g = Math.sin((hue + 120) * Math.PI / 180) * 127 + 128;
+      const b = Math.sin((hue + 240) * Math.PI / 180) * 127 + 128;
+      p.fill(r, g, b, 60);
+      p.rect(i * barW, p.height - barH, barW - 1, barH);
+    }
+    p.noFill();
+  }
+
+  function drawStars(p) {
+    for (let s of stars) {
+      s.y += s.speed * gameSpeed * 0.3;
+      if (s.y > p.height) { s.y = 0; s.x = p.random(p.width); }
+      const twinkle = 0.7 + 0.3 * Math.sin(p.frameCount * 0.05 + s.x);
+      p.fill(s.brightness, s.brightness, s.brightness, 200 * twinkle);
+      p.ellipse(s.x, s.y, s.size, s.size);
+    }
+    p.noFill();
+  }
+
+  // ---- PLAYER ----
+  function updateAndDrawPlayer(p) {
+    const x = player.x;
+    const y = player.y;
+    const w = player.w;
+
+    // Invincibility flicker
+    if (player.invincible > 0) {
+      player.invincible--;
+      if (Math.floor(player.invincible / 5) % 2 === 0) return;
+    }
+
+    p.push();
+    p.translate(x, y);
+
+    // Shield effect
+    if (activeEffects.shield) {
+      p.noFill();
+      p.stroke(0, 245, 255, 100 + 50 * Math.sin(p.frameCount * 0.1));
+      p.strokeWeight(2);
+      p.ellipse(0, 0, w * 2.5, w * 2.5);
+      // Rotating particles
+      for (let i = 0; i < 6; i++) {
+        const angle = (p.frameCount * 3 + i * 60) * Math.PI / 180;
+        const rx = Math.cos(angle) * w;
+        const ry = Math.sin(angle) * w;
+        p.fill(0, 245, 255, 180);
+        p.noStroke();
+        p.ellipse(rx, ry, 4, 4);
+      }
+    }
+
+    p.noStroke();
+
+    // Engine glow
+    for (let i = 3; i >= 0; i--) {
+      const alpha = (4 - i) * 30;
+      p.fill(255, 150, 0, alpha);
+      p.ellipse(0, w/2 + i * 4, 10 - i, 20 - i * 2);
+      p.ellipse(-w/3, w/2 + i * 3, 6 - i/2, 14 - i);
+      p.ellipse(w/3, w/2 + i * 3, 6 - i/2, 14 - i);
+    }
+
+    // Ship body
+    const glowIntensity = 150 + 100 * bassLevel;
+    p.fill(30, 30, 80);
+    p.triangle(0, -w/2, -w/2, w/2, w/2, w/2);
+
+    // Cockpit
+    p.fill(0, 200, 255, 200);
+    p.ellipse(0, -w/6, w/4, w/4);
+
+    // Wing lights
+    p.fill(255, 0, 110, glowIntensity);
+    p.ellipse(-w/2, w/3, 6, 6);
+    p.ellipse(w/2, w/3, 6, 6);
+
+    // Rapid fire indicator
+    if (activeEffects.rapidFire) {
+      p.fill(255, 200, 0, 80 + 80 * Math.sin(p.frameCount * 0.3));
+      p.ellipse(0, 0, w * 1.8, w * 1.8);
+    }
+
+    p.pop();
+  }
+
+  // ---- BULLETS ----
+  function shoot() {
+    const speed = -10 * gameSpeed;
+    if (activeEffects.triShot) {
+      bullets.push({ x: player.x, y: player.y - 20, vx: -3, vy: speed, r: 5, type: 'tri' });
+      bullets.push({ x: player.x, y: player.y - 20, vx: 0, vy: speed, r: 5, type: 'tri' });
+      bullets.push({ x: player.x, y: player.y - 20, vx: 3, vy: speed, r: 5, type: 'tri' });
+    } else {
+      bullets.push({ x: player.x, y: player.y - 20, vx: 0, vy: speed, r: 4, type: 'normal' });
+    }
+  }
+
+  function updateAndDrawBullets(p) {
+    for (let i = bullets.length - 1; i >= 0; i--) {
+      const b = bullets[i];
+      b.x += b.vx;
+      b.y += b.vy;
+
+      if (b.y < -10 || b.x < -10 || b.x > p.width + 10) {
+        bullets.splice(i, 1);
+        continue;
+      }
+
+      // Draw bullet
+      p.push();
+      p.translate(b.x, b.y);
+      if (b.type === 'tri') {
+        // Rainbow bullet
+        const hue = (p.frameCount * 5 + i * 30) % 360;
+        const bCol = hslToRgb(hue / 360, 1, 0.6);
+        p.fill(bCol[0], bCol[1], bCol[2], 255);
+        for (let g = 3; g >= 0; g--) {
+          p.fill(bCol[0], bCol[1], bCol[2], 80 - g * 20);
+          p.ellipse(0, g * 5, b.r * 2 + g, b.r * 2 + g);
+        }
+        p.fill(bCol[0], bCol[1], bCol[2]);
+        p.ellipse(0, 0, b.r * 2, b.r * 2);
+      } else {
+        // Normal bullet - cyan
+        for (let g = 3; g >= 0; g--) {
+          p.fill(0, 245, 255, 60 - g * 15);
+          p.ellipse(0, g * 5, b.r * 2 + g * 2, b.r * 2 + g * 2);
+        }
+        p.fill(200, 255, 255);
+        p.ellipse(0, 0, b.r * 1.5, b.r * 1.5);
+      }
+      p.pop();
+
+      // Check bullet-enemy collision
+      for (let j = enemies.length - 1; j >= 0; j--) {
+        const e = enemies[j];
+        const dist = p.dist(b.x, b.y, e.x, e.y);
+        if (dist < e.r + b.r) {
+          e.hp--;
+          spawnParticles(p, b.x, b.y, [255, 200, 50], 5);
+          bullets.splice(i, 1);
+          if (e.hp <= 0) {
+            score += e.points * level;
+            spawnParticles(p, e.x, e.y, e.color, 20);
+            spawnParticles(p, e.x, e.y, [255, 255, 255], 8);
+            enemies.splice(j, 1);
+            updateHUD();
+            // Small chance to drop powerup on kill
+            if (Math.random() < 0.15) {
+              spawnPowerup(e.x, e.y);
+            }
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  // ---- ENEMIES ----
+  function updateAndDrawEnemies(p) {
+    for (let i = enemies.length - 1; i >= 0; i--) {
+      const e = enemies[i];
+
+      // Movement
+      e.x += e.vx * gameSpeed;
+      e.y += e.vy * gameSpeed;
+      e.angle += e.rotSpeed;
+
+      // Bounce off walls
+      if (e.x < e.r || e.x > p.width - e.r) e.vx *= -1;
+      if (e.y < 50) { e.vy = Math.abs(e.vy); }
+
+      // Remove if off bottom
+      if (e.y > p.height + 50) {
+        enemies.splice(i, 1);
+        continue;
+      }
+
+      // Collision with player
+      if (player.invincible === 0) {
+        const dist = p.dist(e.x, e.y, player.x, player.y);
+        if (dist < e.r + player.w / 2) {
+          if (activeEffects.shield) {
+            // Shield blocks it
+            spawnParticles(p, e.x, e.y, [0, 245, 255], 15);
+            enemies.splice(i, 1);
+            showNotification('🛡 KALKAN!', '#00f5ff');
+          } else {
+            // Take damage
+            lives--;
+            player.invincible = 120;
+            spawnParticles(p, player.x, player.y, [255, 0, 110], 20);
+            enemies.splice(i, 1);
+            updateHUD();
+            showNotification('💥 CAN KAYBEDİLDİ!', '#ff006e');
+            if (lives <= 0) {
+              setTimeout(endGame, 500);
+            }
+          }
+          continue;
+        }
+      }
+
+      // Draw enemy
+      p.push();
+      p.translate(e.x, e.y);
+      p.rotate(e.angle);
+
+      // Glow
+      const glowSize = e.r * (2 + bassLevel);
+      p.fill(e.color[0], e.color[1], e.color[2], 30);
+      p.ellipse(0, 0, glowSize * 2, glowSize * 2);
+
+      p.fill(e.color[0], e.color[1], e.color[2], 80);
+      p.ellipse(0, 0, e.r * 2.5, e.r * 2.5);
+
+      // Enemy body by type
+      p.fill(e.color[0], e.color[1], e.color[2]);
+      if (e.type === 'triangle') {
+        p.triangle(0, -e.r, -e.r, e.r, e.r, e.r);
+      } else if (e.type === 'diamond') {
+        p.beginShape();
+        p.vertex(0, -e.r);
+        p.vertex(e.r, 0);
+        p.vertex(0, e.r);
+        p.vertex(-e.r, 0);
+        p.endShape(p.CLOSE);
+      } else if (e.type === 'circle') {
+        p.ellipse(0, 0, e.r * 2, e.r * 2);
+        // Inner pattern
+        p.fill(e.color[0] * 0.5, e.color[1] * 0.5, e.color[2] * 0.5);
+        p.ellipse(0, 0, e.r, e.r);
+      } else {
+        // Star
+        drawStar(p, 0, 0, e.r * 0.5, e.r, 5);
+      }
+
+      // HP bar
+      if (e.maxHp > 1) {
+        p.fill(50, 50, 50, 150);
+        p.rect(-e.r, -e.r - 8, e.r * 2, 4);
+        p.fill(e.color[0], e.color[1], e.color[2]);
+        p.rect(-e.r, -e.r - 8, e.r * 2 * (e.hp / e.maxHp), 4);
+      }
+
+      p.pop();
+    }
+  }
+
+  function drawStar(p, x, y, r1, r2, npoints) {
+    let angle = -Math.PI / 2;
+    let step = Math.PI / npoints;
+    p.beginShape();
+    for (let i = 0; i < npoints * 2; i++) {
+      const r = i % 2 === 0 ? r2 : r1;
+      p.vertex(x + Math.cos(angle) * r, y + Math.sin(angle) * r);
+      angle += step;
+    }
+    p.endShape(p.CLOSE);
+  }
+
+  // ---- POWERUPS ----
+  function updateAndDrawPowerups(p) {
+    for (let i = powerups.length - 1; i >= 0; i--) {
+      const pu = powerups[i];
+      pu.y += 2 * gameSpeed;
+      pu.angle += 0.05;
+
+      if (pu.y > p.height + 30) {
+        powerups.splice(i, 1);
+        continue;
+      }
+
+      // Collect
+      const dist = p.dist(pu.x, pu.y, player.x, player.y);
+      if (dist < 30 + player.w / 2) {
+        activatePowerup(pu.type);
+        spawnParticles(p, pu.x, pu.y, pu.color, 15);
+        powerups.splice(i, 1);
+        continue;
+      }
+
+      // Draw
+      p.push();
+      p.translate(pu.x, pu.y);
+      p.rotate(pu.angle);
+
+      // Outer glow
+      p.fill(pu.color[0], pu.color[1], pu.color[2], 30 + 20 * Math.sin(p.frameCount * 0.1));
+      p.ellipse(0, 0, 50, 50);
+
+      // Inner shape
+      p.fill(pu.color[0], pu.color[1], pu.color[2], 200);
+      p.rect(-12, -12, 24, 24, 5);
+
+      // Icon
+      p.fill(255);
+      p.textAlign(p.CENTER, p.CENTER);
+      p.textSize(14);
+      p.text(pu.icon, 0, 1);
+
+      p.pop();
+    }
+  }
+
+  // ---- PARTICLES ----
+  function spawnParticles(p, x, y, color, count) {
+    for (let i = 0; i < count; i++) {
+      const angle = p.random(p.TWO_PI);
+      const speed = p.random(1.5, 6);
+      particles.push({
+        x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        r: p.random(2, 5),
+        color: [...color],
+        alpha: 255,
+        decay: p.random(4, 10)
+      });
+    }
+  }
+
+  function updateAndDrawParticles(p) {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.x += pt.vx;
+      pt.y += pt.vy;
+      pt.vx *= 0.96;
+      pt.vy *= 0.96;
+      pt.alpha -= pt.decay;
+      pt.r *= 0.97;
+
+      if (pt.alpha <= 0) {
+        particles.splice(i, 1);
+        continue;
+      }
+
+      p.fill(pt.color[0], pt.color[1], pt.color[2], pt.alpha);
+      p.ellipse(pt.x, pt.y, pt.r * 2, pt.r * 2);
+    }
+  }
+
+  // Expose p5 instance methods
+  window.p5Instance = p;
+});
+
+// ============================================================
+// GAME EVENTS
+// ============================================================
+function onBassHit() {
+  if (gameState !== 'playing') return;
+  // Spawn enemy based on bass level and game state
+  const spawnChance = 0.4 + bassLevel * 0.6;
+  if (Math.random() < spawnChance) {
+    spawnEnemy();
+  }
+}
+
+function onTrebleHit() {
+  if (gameState !== 'playing') return;
+  // Powerup spawn chance based on treble
+  const spawnChance = 0.3 + trebleLevel * 0.4;
+  if (Math.random() < spawnChance) {
+    const x = Math.random() * (window.innerWidth - 100) + 50;
+    spawnPowerup(x, -20);
+  }
+}
+
+function spawnEnemy() {
+  const types = ['triangle', 'diamond', 'circle', 'star'];
+  const colors = [
+    [255, 50, 50],
+    [255, 150, 0],
+    [200, 0, 255],
+    [255, 0, 150],
+    [255, 200, 0]
+  ];
+
+  const type = types[Math.floor(Math.random() * types.length)];
+  const color = colors[Math.floor(Math.random() * colors.length)];
+  const difficulty = Math.min(1 + level * 0.2, 3);
+  const hp = Math.random() < 0.2 + level * 0.05 ? Math.ceil(difficulty) + 1 : 1;
+
+  const r = 15 + Math.random() * 15 + bassLevel * 10;
+  const x = r + Math.random() * (window.innerWidth - r * 2);
+  const speedMult = 0.5 + Math.random() * 1.5 + level * 0.1;
+
+  enemies.push({
+    x,
+    y: -r - 10,
+    vx: (Math.random() - 0.5) * 2 * speedMult,
+    vy: (0.5 + Math.random() * 1.5) * speedMult,
+    r,
+    type,
+    color,
+    hp,
+    maxHp: hp,
+    points: Math.round(r * hp * 10),
+    angle: 0,
+    rotSpeed: (Math.random() - 0.5) * 0.08
+  });
+}
+
+function spawnPowerup(x, y) {
+  const types = ['shield', 'rapidFire', 'triShot'];
+  const icons = { shield: '🛡', rapidFire: '⚡', triShot: '🔱' };
+  const cols = {
+    shield: [0, 245, 255],
+    rapidFire: [255, 200, 0],
+    triShot: [191, 0, 255]
+  };
+
+  const type = types[Math.floor(Math.random() * types.length)];
+  powerups.push({
+    x: x || Math.random() * window.innerWidth,
+    y: y || -20,
+    type,
+    icon: icons[type],
+    color: cols[type],
+    angle: 0
+  });
+}
+
+function activatePowerup(type) {
+  const duration = 8000 + trebleLevel * 4000; // treble extends duration!
+  activeEffects[type] = true;
+  effectTimers[type] = duration;
+
+  const names = { shield: '🛡 KALKAN', rapidFire: '⚡ HIZ ATEŞ', triShot: '🔱 ÜÇ ATIM' };
+  const colors = { shield: '#00f5ff', rapidFire: '#ffbb00', triShot: '#bf00ff' };
+  showNotification(names[type] + ' AKTİF!', colors[type]);
+}
+
+function updatePowerupSlots() {
+  const effects = Object.keys(activeEffects);
+  const activeList = effects.filter(k => activeEffects[k]);
+
+  for (let i = 0; i < 3; i++) {
+    const slot = document.getElementById('slot' + i);
+    const timer = document.getElementById('timer' + i);
+    const icons = { shield: '🛡', rapidFire: '⚡', triShot: '🔱' };
+
+    if (activeList[i]) {
+      const key = activeList[i];
+      slot.textContent = icons[key];
+      slot.appendChild(timer);
+      slot.classList.add('active');
+      const pct = (effectTimers[key] / 12000) * 100;
+      timer.style.width = Math.max(0, pct) + '%';
+    } else {
+      slot.textContent = '–';
+      slot.appendChild(timer);
+      slot.classList.remove('active');
+      timer.style.width = '0%';
+    }
+  }
+}
+
+// ============================================================
+// UI HELPERS
+// ============================================================
+function updateHUD() {
+  document.getElementById('scoreDisplay').textContent = score.toLocaleString('tr-TR');
+  document.getElementById('levelDisplay').textContent = level;
+  const livesStr = '♥'.repeat(Math.max(0, lives)) + '♡'.repeat(Math.max(0, 3 - lives));
+  document.getElementById('livesDisplay').textContent = livesStr;
+}
+
+let notifTimeout = null;
+function showNotification(text, color = '#fff') {
+  notif.textContent = text;
+  notif.style.color = color;
+  notif.style.textShadow = '0 0 30px ' + color;
+  notif.classList.add('show');
+  if (notifTimeout) clearTimeout(notifTimeout);
+  notifTimeout = setTimeout(() => notif.classList.remove('show'), 1500);
+}
+
+// ============================================================
+// UTILITIES
+// ============================================================
+function hslToRgb(h, s, l) {
+  let r, g, b;
+  if (s === 0) {
+    r = g = b = l;
+  } else {
+    const hue2rgb = (p, q, t) => {
+      if (t < 0) t += 1;
+      if (t > 1) t -= 1;
+      if (t < 1/6) return p + (q - p) * 6 * t;
+      if (t < 1/2) return q;
+      if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+      return p;
+    };
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    r = hue2rgb(p, q, h + 1/3);
+    g = hue2rgb(p, q, h);
+    b = hue2rgb(p, q, h - 1/3);
+  }
+  return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+}
+
+// Initial HUD update
+updateHUD();
+</script>
+</body>
+</html>

@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kaplay.js Yarış Oyunu</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #000;
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+            color: white;
+        }
+        #game {
+            display: block;
+        }
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            font-size: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div id="ui">
+        <div>Lap: <span id="lap">1/3</span></div>
+        <div>Time: <span id="time">0.00</span></div>
+        <div>Position: <span id="position">1st</span></div>
+    </div>
+    <canvas id="game"></canvas>
+    <script src="https://unpkg.com/kaplay@latest/dist/kaplay.js"></script>
+    <script>
+        const k = kaplay({
+            canvas: document.getElementById("game"),
+            width: 800,
+            height: 600,
+            background: [0, 100, 0],
+        });
+
+        // Track points for bezier curve
+        const trackPoints = [
+            vec2(100, 300),
+            vec2(200, 100),
+            vec2(400, 100),
+            vec2(600, 200),
+            vec2(700, 400),
+            vec2(600, 500),
+            vec2(400, 500),
+            vec2(200, 400),
+            vec2(100, 300), // close the loop
+        ];
+
+        // Generate bezier points
+        function getBezierPoints(points, steps = 50) {
+            const result = [];
+            for (let i = 0; i < points.length - 1; i++) {
+                const p0 = points[i];
+                const p1 = points[(i + 1) % points.length];
+                const p2 = points[(i + 2) % points.length];
+                for (let t = 0; t < 1; t += 1 / steps) {
+                    const x = (1 - t) ** 2 * p0.x + 2 * (1 - t) * t * p1.x + t ** 2 * p2.x;
+                    const y = (1 - t) ** 2 * p0.y + 2 * (1 - t) * t * p1.y + t ** 2 * p2.y;
+                    result.push(vec2(x, y));
+                }
+            }
+            return result;
+        }
+
+        const bezierPoints = getBezierPoints(trackPoints);
+
+        // Waypoints for AI
+        const waypoints = bezierPoints;
+
+        // Draw track
+        k.onDraw(() => {
+            k.drawRect({
+                width: k.width(),
+                height: k.height(),
+                fill: false,
+                outline: { color: rgb(0, 255, 0), width: 2 },
+            });
+            for (let i = 0; i < bezierPoints.length - 1; i++) {
+                k.drawLine(bezierPoints[i], bezierPoints[i + 1], { color: rgb(255, 255, 255), width: 5 });
+            }
+        });
+
+        // Player car
+        const player = k.add([
+            k.pos(100, 300),
+            k.rect(20, 10),
+            k.color(0, 0, 255),
+            k.rotate(0),
+            {
+                vel: vec2(0, 0),
+                maxSpeed: 200,
+                accel: 300,
+                friction: 0.95,
+                turnSpeed: 2,
+                driftFactor: 0.8,
+                lap: 0,
+                progress: 0,
+                frozen: false,
+                freezeTime: 0,
+            },
+        ]);
+
+        // AI cars
+        const ais = [];
+        for (let i = 0; i < 4; i++) {
+            const ai = k.add([
+                k.pos(100 + i * 30, 300 + i * 10),
+                k.rect(20, 10),
+                k.color(255, 0, 0),
+                k.rotate(0),
+                {
+                    speed: 150,
+                    waypointIndex: 0,
+                    lap: 0,
+                    progress: 0,
+                },
+            ]);
+            ais.push(ai);
+        }
+
+        // Controls
+        k.onUpdate(() => {
+            if (player.frozen) {
+                player.freezeTime -= k.dt();
+                if (player.freezeTime <= 0) {
+                    player.frozen = false;
+                }
+                return;
+            }
+
+            const forward = vec2(Math.cos(player.angle * Math.PI / 180), Math.sin(player.angle * Math.PI / 180));
+
+            let accel = 0;
+            if (k.isKeyDown("w")) accel = player.accel;
+            if (k.isKeyDown("s")) accel = -player.accel * 0.5;
+
+            player.vel = player.vel.add(forward.scale(accel * k.dt()));
+
+            // Friction
+            player.vel = player.vel.scale(player.friction);
+
+            // Cap speed
+            if (player.vel.len() > player.maxSpeed) {
+                player.vel = player.vel.unit().scale(player.maxSpeed);
+            }
+
+            let turn = 0;
+            if (k.isKeyDown("a")) turn = -1;
+            if (k.isKeyDown("d")) turn = 1;
+
+            if (player.vel.len() > 50) {
+                const turnAngle = turn * player.turnSpeed * k.dt();
+                player.angle += turnAngle;
+
+                // Drift: add lateral velocity
+                const lateral = vec2(-forward.y, forward.x).scale(turn * player.vel.len() * player.driftFactor * k.dt());
+                player.vel = player.vel.add(lateral);
+            }
+
+            player.pos = player.pos.add(player.vel.scale(k.dt()));
+
+            // Check collision with track boundaries (simple check)
+            if (player.pos.x < 50 || player.pos.x > 750 || player.pos.y < 50 || player.pos.y > 550) {
+                player.frozen = true;
+                player.freezeTime = 2;
+                player.vel = vec2(0, 0);
+            }
+
+            // Update progress
+            // Simple progress based on position
+            player.progress = (player.pos.x + player.pos.y) / 1000; // dummy
+        });
+
+        // AI update
+        k.onUpdate(() => {
+            ais.forEach(ai => {
+                const target = waypoints[ai.waypointIndex];
+                if (!target) return;
+                const dir = target.sub(ai.pos).unit();
+                ai.pos = ai.pos.add(dir.scale(ai.speed * k.dt()));
+                ai.angle = dir.angle() * 180 / Math.PI;
+
+                if (ai.pos.dist(target) < 10) {
+                    ai.waypointIndex = (ai.waypointIndex + 1) % waypoints.length;
+                    if (ai.waypointIndex === 0) ai.lap++;
+                }
+                ai.progress = ai.waypointIndex / waypoints.length + ai.lap;
+            });
+        });
+
+        // Lap detection
+        let startLine = vec2(100, 300);
+        k.onUpdate(() => {
+            if (player.pos.dist(startLine) < 20 && player.progress > 0.5) {
+                player.lap++;
+                player.progress = 0;
+                if (player.lap > 3) {
+                    // Game over
+                }
+            }
+        });
+
+        // Update UI
+        k.onUpdate(() => {
+            document.getElementById("lap").textContent = player.lap + "/3";
+            document.getElementById("time").textContent = k.time().toFixed(2);
+
+            // Ranking
+            const allCars = [player, ...ais].map(car => ({ lap: car.lap, progress: car.progress }));
+            allCars.sort((a, b) => b.lap - a.lap || b.progress - a.progress);
+            const playerRank = allCars.findIndex(car => car === player) + 1;
+            document.getElementById("position").textContent = playerRank + "st";
+        });
+    </script>
+</body>
+</html>
